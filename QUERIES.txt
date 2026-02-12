@@ -1,0 +1,112 @@
+FIRST QUERY: 
+
+SELECT a.animalId, a.breed, a.name, a.scientificName, a.heldLocation, a.height, a.weight, a.age, a.gender, a.caregiverId, m.medicalId, m.procedureDetails, v.vaccinationId, v.vaccinationType, v.vaccineDate
+FROM animal as a 
+JOIN medicalhistory AS m ON a.animalId = m.animalId
+JOIN vaccination AS v ON a.animalId = v.animalId
+
+-----------------------------------------------------------
+
+SECOND QUERY: 
+
+SELECT paymentMethod, 
+COUNT(*) AS countOfDonations, 
+ROUND(COUNT(*) * 100 / (SELECT COUNT(*) FROM donation), 2) AS donationTotal 
+FROM donation 
+GROUP BY paymentMethod; 
+
+-----------------------------------------------------------
+
+THIRD QUERY: 
+
+WITH Engagements AS ( 
+    SELECT c.campaignId, c.campaignDescription, c.campaignTitle, c.campaignStatus, c.startDate, c.endDate, c.goalAmount, c.goalProgress, SUM(COALESCE(s.likes, 0) + COALESCE(s.comments, 0) + COALESCE(s.shares, 0)) AS campaignEngagement
+FROM campaign AS c 
+LEFT JOIN support AS s ON s.campaignId = c.campaignId
+GROUP BY c.campaignId, c.campaignDescription, c.campaignTitle, c.campaignStatus, c.startDate, c.endDate, c.goalAmount, c.goalProgress), 
+campaignBaseline AS (
+ SELECT AVG (campaignEngagement) as avgEngagement FROM Engagements WHERE endDate <= '2023-01-01'
+)
+SELECT DISTINCT e.*, b.avgEngagement
+FROM Engagements e 
+CROSS JOIN campaignBaseline b
+WHERE endDate > '2024-01-01' AND e.campaignEngagement >= b.avgEngagement OR e.goalProgress > e.goalAmount
+ORDER BY e.campaignEngagement DESC;
+
+-----------------------------------------------------------
+
+FOURTH QUERY: 
+
+WITH 
+rehomedAnimals AS ( 
+SELECT DISTINCT a.animalId, a.breed
+FROM animal AS a
+JOIN animalprocess AS ap ON ap.animalId = a.animalId 
+WHERE ap.stage IN ('Fostered', 'Adopted')
+), 
+
+rehomedThroughBreed AS (
+    SELECT breed, 
+    	COUNT(*) AS totalRehomed 
+    FROM rehomedAnimals 
+    GROUP BY breed
+), 
+
+
+centreRehomedByBreeds AS (
+    SELECT ac.centreId, ra.breed, 
+    	COUNT(*) AS rehomedCount
+    FROM rehomedAnimals ra
+    JOIN animal a ON a.animalId = ra.animalId
+    JOIN adoptioncentre ac ON ac.animalId = a.animalId
+    GROUP BY ac.centreId, ra.breed
+)
+
+SELECT * 
+FROM centreRehomedByBreeds;
+
+-----------------------------------------------------------
+
+FIFTH QUERY: 
+
+WITH workersCombined AS (
+	SELECT s.staffId, p.name AS fullName, 'Staff' AS workerRole, e.salary, e.department, e.joinDate AS lastShift, NULL AS futureShift, NULL AS contributedHours
+	FROM staff s 
+	JOIN person p on s.Id = p.Id
+	LEFT JOIN employee e on s.staffId = e.staffId
+
+UNION 
+
+SELECT v.staffId, p.name AS fullName, 'Volunteer' AS workerRole, NULL AS salary, v.tempDepartment AS department, v.contractStart AS lastShift, v.contractExpiry AS futureShift, v.contributedHours
+FROM volunteer v 
+JOIN staff s ON v.staffId = s.staffId
+JOIN person p ON s.Id = p.Id
+), 
+
+workerCampaign AS (
+	SELECT wc.*, 
+	c.campaignId, c.campaignTitle, c.campaignStatus
+	FROM workersCombined AS wc
+	LEFT JOIN campaign as c on wc.staffId = c.staffId
+), 
+
+avgHours AS ( 
+	SELECT AVG(v.contributedHours) AS averageHours
+	FROM volunteer AS v
+)
+
+SELECT wc.staffId, wc.fullName, wc.workerRole, wc.department, wc.campaignTitle, wc.campaignStatus, wc.lastShift, wc.futureShift, wc.contributedHours,
+
+CASE 
+	WHEN wc.contributedHours IS NULL THEN NULL 
+	ELSE CONCAT (
+	ROUND((wc.contributedHours / ah.averageHours) * 100, 2), 
+        '%'
+)
+END AS overallContributedHours
+
+FROM workerCampaign as wc
+CROSS JOIN avgHours ah 
+WHERE wc.campaignStatus = 1; 
+
+-----------------------------------------------------------
